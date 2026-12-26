@@ -2,7 +2,6 @@
 using Calculator_API.IRepository;
 using Microsoft.EntityFrameworkCore;
 using Calculator_API.Models;
-using Microsoft.EntityFrameworkCore.Query.Internal;
 
 namespace Calculator_API.Repository
 {
@@ -17,8 +16,14 @@ namespace Calculator_API.Repository
     // DinoDAL -> reads/writes data using EF Core.
     // Database -> stores BreedingLines, Dinosaurs, Stats, and MutatedStats.
     //
-    // This class is responsible for database communication only.
-    // It does not handle HTTP requests or build API response objects.
+    // This class is responsible for database communication.
+    // It does not handle HTTP requests.
+    //
+    // NOTE:
+    // Most methods return entities and let the controller build the API
+    // response DTOs. The exception is AddDinosaurToBreedingLine, which
+    // returns a SaveDinosaursResponse (Status, StatusCode, Message, Data)
+    // so it can report validation and save failures back to the controller.
     // ---------------------------------------------------------------------
     public class DinoDAL : IDino
     {
@@ -44,15 +49,18 @@ namespace Calculator_API.Repository
 
         #region Get All BreedingLines Method
 
-        // Returns every breeding line currently stored in the database.
-        //
-        // Returns:
-        // List<BreedingLine> = all breeding lines found
-        //
-        // Notes:
-        // AsNoTracking() tells EF Core not to track these entities because
-        // they are only being read, not modified. This improves performance
-        // and uses less memory.
+        /// <summary>
+        /// Returns every breeding line currently stored in the database.
+        /// </summary>
+        /// <remarks>
+        /// AsNoTracking() tells EF Core not to track these entities because
+        /// they are only being read, not modified. This improves performance
+        /// and uses less memory.
+        /// </remarks>
+        /// <returns>
+        /// A <see cref="List{T}"/> of <see cref="BreedingLine"/> entities.
+        /// Empty if no breeding lines exist.
+        /// </returns>
         public List<BreedingLine> GetAllBreedingLines()
         {
             try
@@ -75,21 +83,29 @@ namespace Calculator_API.Repository
 
         #region Get all Dinosaurs in a single BreedingLine by ID
 
-        // Returns all dinosaurs that belong to a specific breeding line.
-        //
-        // Parameters:
-        // breedingLineId = primary key of the breeding line to search
-        //
-        // Returns:
-        // List<Dinosaur> = matching dinosaurs
-        // null = no dinosaurs were found
-        //
-        // Related entities are loaded using Include() so the caller
-        // receives complete dinosaur information without additional queries.
+        /// <summary>
+        /// Returns all dinosaurs that belong to a specific breeding line.
+        /// </summary>
+        /// <remarks>
+        /// Related entities are loaded using Include() (eager loading) so
+        /// the caller receives complete dinosaur information without
+        /// additional queries: BreedingLine, Stats, MutatedStats, Father,
+        /// and Mother.
+        ///
+        /// This query does not use AsNoTracking(), so the loaded entities
+        /// are tracked by the DbContext.
+        /// </remarks>
+        /// <param name="breedingLineId">
+        /// Primary key of the breeding line to search.
+        /// </param>
+        /// <returns>
+        /// A <see cref="List{T}"/> of <see cref="Dinosaur"/> objects, or
+        /// <c>null</c> if no dinosaurs were found for the breeding line.
+        /// </returns>
         public List<Dinosaur> GetDinosaursByBreedingLine(int breedingLineId)
         {
-            // Initialize List<Dinosaur> object so that it is
-            // accessible accross the method and we dont forget
+            // Initialize the List<Dinosaur> object so that it is
+            // accessible across the method and we don't forget
             // to initialize it later.
             List<Dinosaur> dinosaurList = new List<Dinosaur>();
 
@@ -114,16 +130,20 @@ namespace Calculator_API.Repository
                     .Where(d => d.BreedingLineId == breedingLineId)
                     .ToList();
 
-                // Verify that a result was returned before attempting
-                // to process the collection.
+                // Defensive check before processing the collection.
+                // ToList() never returns null (an empty result is an empty
+                // list), but this is kept on purpose to be cautious.
                 if (dinosaurs != null)
                 {
                     foreach (var dinosaur in dinosaurs)
                     {
                         // Create a new Dinosaur object and copy the data.
                         //
-                        // This prevents higher layers from working directly
-                        // with EF Core's tracked entity instances.
+                        // NOTE:
+                        // Only the Dinosaur object itself is new. The related
+                        // objects (BreedingLine, Stats, MutatedStats, Father,
+                        // and Mother) are the same instances EF Core loaded
+                        // and is tracking, so they are not copies.
                         Dinosaur currentDinosaur = new Dinosaur()
                         {
                             DinosaurId = dinosaur.DinosaurId,
@@ -171,20 +191,24 @@ namespace Calculator_API.Repository
 
         #region Get Stats for a single Dinosaur by StatsId
 
-        // Retrieves a Stats record using its primary key.
-        //
-        // Parameters:
-        // statsId = ID of the desired stats record
-        //
-        // Returns:
-        // A populated Stats object.
-        //
-        // Throws:
-        // InvalidOperationException if no matching record exists.
+        /// <summary>
+        /// Retrieves a Stats record using its primary key.
+        /// </summary>
+        /// <param name="statsId">
+        /// ID of the desired Stats record.
+        /// </param>
+        /// <returns>
+        /// A populated <see cref="Stats"/> object containing the base
+        /// stat values: Health, Stamina, Oxygen, Food, Water, Weight,
+        /// Melee, and MovementSpeed.
+        /// </returns>
+        /// <exception cref="InvalidOperationException">
+        /// Thrown when no Stats record exists for the given StatsId.
+        /// </exception>
         public Stats GetStatsById(int statsId)
         {
-            // Initialize stats object so that it is accessible
-            // accross the method and we dont forget to initialize
+            // Initialize the stats object so that it is accessible
+            // across the method and we don't forget to initialize
             // it later.
             var stats = new Stats();
 
@@ -196,8 +220,9 @@ namespace Calculator_API.Repository
                     .Where(s => s.StatsId == statsId)
                     .FirstOrDefault();
 
-                // Check if the object is null, if so, then throw an
-                // InvalidOperationException
+                // If nothing was found, throw an InvalidOperationException.
+                // The catch block below logs it and rethrows it so a
+                // higher layer can handle it.
                 if (dinosaurStats == null)
                 {
                     throw new InvalidOperationException(
@@ -218,15 +243,17 @@ namespace Calculator_API.Repository
                     MovementSpeed = dinosaurStats.MovementSpeed
                 };
             }
-            // If some unforseen error happens throw an exception with
-            // a mesage to be handled by a higher layer.
+            // Catches both the "not found" exception above and any
+            // unforeseen database error. Log it, then rethrow.
+            //
+            // A bare "throw;" rethrows the original exception and keeps
+            // its stack trace, so higher layers see the real cause.
             catch (Exception ex)
             {
                 Console.WriteLine("GetStatsById --- " + ex.Message);
                 throw;
             }
 
-            // Return the stats object
             return stats;
         }
 
@@ -234,20 +261,28 @@ namespace Calculator_API.Repository
 
         #region Get MutatedStats for a single Dinosaur by Id
 
-        // Retrieves a MutatedStats record using its primary key.
-        //
-        // Parameters:
-        // mutatedStatsId = ID of the desired MutatedStat record
-        //
-        // Returns:
-        // A populated MutatedStats object.
-        //
-        // Throws:
-        // InvalidOperationException if no matching record exists.
+        /// <summary>
+        /// Retrieves a MutatedStats record using its primary key.
+        /// </summary>
+        /// <remarks>
+        /// NOTE: This method is not declared on the IDino interface, so
+        /// it can only be called through DinoDAL directly.
+        /// </remarks>
+        /// <param name="mutatedStatsId">
+        /// ID of the desired MutatedStats record.
+        /// </param>
+        /// <returns>
+        /// A populated <see cref="MutatedStats"/> object containing the
+        /// mutated stat values: Health, Stamina, Oxygen, Food, Water,
+        /// Weight, Melee, and MovementSpeed.
+        /// </returns>
+        /// <exception cref="InvalidOperationException">
+        /// Thrown when no MutatedStats record exists for the given ID.
+        /// </exception>
         public MutatedStats GetMutatedStatsById(int mutatedStatsId)
         {
-            // Initialize mutatedStats object so that it is accessible
-            // accross the method and we dont forget to initialize
+            // Initialize the mutatedStats object so that it is accessible
+            // across the method and we don't forget to initialize
             // it later.
             var mutatedStats = new MutatedStats();
 
@@ -259,8 +294,9 @@ namespace Calculator_API.Repository
                     .Where(s => s.MutatedStatsId == mutatedStatsId)
                     .FirstOrDefault();
 
-                // Check if the object is null, if so, then throw an
-                // InvalidOperationException
+                // If nothing was found, throw an InvalidOperationException.
+                // The catch block below logs it and rethrows it so a
+                // higher layer can handle it.
                 if (dinosaurMutatedStats == null)
                 {
                     throw new InvalidOperationException(
@@ -281,15 +317,17 @@ namespace Calculator_API.Repository
                     MovementSpeed = dinosaurMutatedStats.MovementSpeed
                 };
             }
-            // If some unforseen error happens throw an exception with
-            // a mesage to be handled by a higher layer.
+            // Catches both the "not found" exception above and any
+            // unforeseen database error. Log it, then rethrow.
+            //
+            // A bare "throw;" rethrows the original exception and keeps
+            // its stack trace, so higher layers see the real cause.
             catch (Exception ex)
             {
                 Console.WriteLine("GetMutatedStatsById --- " + ex.Message);
                 throw;
             }
 
-            // Return the mutatedStats object
             return mutatedStats;
         }
 
@@ -297,24 +335,41 @@ namespace Calculator_API.Repository
 
         #region Post new Dinosaur to an existing BreedingLine
 
-        // Adds a new dinosaur (along with its Stats and MutatedStats)
-        // into an existing breeding line.
-        //
-        // Process:
-        // 1. Validate required data.
-        // 2. Create Dinosaur, Stats, and MutatedStats entities.
-        // 3. Add them to EF Core.
-        // 4. Save everything to the database.
-        // 5. Return the newly created IDs and dinosaur information.
-        //
-        // Notes:
-        // EF Core automatically inserts Stats and MutatedStats because
-        // they are attached to the new Dinosaur entity.
+        /// <summary>
+        /// Adds a new dinosaur (along with its Stats and MutatedStats)
+        /// to an existing breeding line.
+        /// </summary>
+        /// <remarks>
+        /// Process:
+        /// 1. Validate required data.
+        /// 2. Create Dinosaur, Stats, and MutatedStats entities.
+        /// 3. Add them to EF Core.
+        /// 4. Save everything to the database.
+        /// 5. Return the newly created IDs and dinosaur information.
+        ///
+        /// EF Core automatically inserts Stats and MutatedStats because
+        /// they are attached to the new Dinosaur entity.
+        ///
+        /// Failures are reported through the response object instead of
+        /// being thrown:
+        /// 200 = dinosaur added
+        /// 400 = Stats or MutatedStats missing from the model
+        /// 500 = unexpected error while saving
+        /// </remarks>
+        /// <param name="dinosaur">
+        /// Registration model containing the dinosaur information, Stats,
+        /// and MutatedStats.
+        /// </param>
+        /// <returns>
+        /// A <see cref="SaveDinosaursResponse"/> with the result, status
+        /// code, message, and (on success) the new dinosaur's data
+        /// including database-generated IDs.
+        /// </returns>
         public async Task<SaveDinosaursResponse> AddDinosaurToBreedingLine(
             DinosaurRegistrationModel dinosaur)
         {
-            // Initialize response object so that it is accessible
-            // accross the method and we dont forget to initialize
+            // Initialize the response object so that it is accessible
+            // across the method and we don't forget to initialize
             // it later.
             SaveDinosaursResponse response = new();
 
@@ -381,7 +436,7 @@ namespace Calculator_API.Repository
                 // its database-generated primary keys.
                 await context.SaveChangesAsync();
 
-                // Set the values of the response object for a Success
+                // Set the values of the response object for a success.
                 response.Status = true;
                 response.StatusCode = 200;
 
@@ -405,14 +460,15 @@ namespace Calculator_API.Repository
                     MotherId = newDinosaur.MotherId
                 };
 
-                // At this point SaveChangesAsync has completed,
-                // so database-generated IDs should now exist.
+                // Debug output: print the database-generated IDs to the
+                // console. SaveChangesAsync has already completed at this
+                // point, so these IDs now exist.
                 Console.WriteLine($"DinosaurId: {newDinosaur.DinosaurId}");
                 Console.WriteLine($"StatsId: {newDinosaur.StatsId}");
                 Console.WriteLine($"MutatedStatsId: {newDinosaur.MutatedStatsId}");
             }
-            // If some unforseen error happens set correct values for the
-            // response object.
+            // Catches any unforeseen error. Instead of throwing, this
+            // method reports the failure through the response object.
             catch (Exception ex)
             {
                 // Log the full exception details for debugging and return
@@ -421,10 +477,9 @@ namespace Calculator_API.Repository
 
                 response.Status = false;
                 response.StatusCode = 500;
-                response.Message = $"An error occured while adding the dinosaur";
+                response.Message = $"An error occurred while adding the dinosaur";
             }
 
-            // Return the response object
             return response;
         }
 

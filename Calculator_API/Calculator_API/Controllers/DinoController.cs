@@ -14,9 +14,10 @@ namespace Calculator_API.Controllers
     // Layering (cheat sheet):
     //
     // Controller -> receives the request, calls the repository (DAL),
-    // and converts entities into response DTOs.
+    // and converts entities into response DTOs (Data Transfer Object).
     //
-    // DAL (IDino) -> talks to the database through EF Core.
+    // DAL (Data Access Layer) (IDino) -> talks to the database
+    //                                    through EF Core.
     //
     // Every endpoint returns a response model that contains:
     //
@@ -64,10 +65,20 @@ namespace Calculator_API.Controllers
         //
         // Allows values from appsettings.json and other configuration
         // providers to be accessed when needed.
+        //
+        // Currently NOT used by any method in this controller.
         private readonly IConfiguration config;
 
-        // ASP.NET dependency injection supplies these automatically
-        // at runtime.
+        /// <summary>
+        /// Creates the controller with the services it depends on.
+        /// </summary>
+        /// <remarks>
+        /// ASP.NET dependency injection supplies these automatically
+        /// at runtime.
+        /// </remarks>
+        /// <param name="repo">The repository (DAL) used for all database work.</param>
+        /// <param name="config">Application configuration settings.</param>
+        /// <param name="context">The EF Core database context.</param>
         public DinoController(IDino repo, IConfiguration config, CalculatorContext context)
         {
             repository = repo;
@@ -79,15 +90,26 @@ namespace Calculator_API.Controllers
 
         #region Get all BreedingLines method
 
-        // GET /Dino/GetAllBreedingLines
-        //
-        // Returns every breeding line as a list of BreedingLineData objects.
-        //
-        // StatusCodes returned in the response body:
-        //
-        // 200 = at least one breeding line found
-        // 404 = no breeding lines found
-        // 500 = something unexpected went wrong
+        /// <summary>
+        /// GET /Dino/GetAllBreedingLines
+        /// Returns every breeding line as a list of BreedingLineData objects.
+        /// </summary>
+        /// <remarks>
+        /// StatusCodes returned in the response body:
+        ///
+        /// 200 = at least one breeding line found
+        /// 404 = no breeding lines found
+        /// 500 = something unexpected went wrong
+        ///
+        /// NOTE: This method is marked async so it can return a Task, but
+        /// it contains no await, so it actually runs synchronously.
+        /// </remarks>
+        /// <returns>
+        /// A <see cref="GetBreedingLinesResponseModel"/> containing the
+        /// status, status code, message, and the list of breeding lines.
+        /// The list is empty (never null) when nothing is found or an
+        /// error occurs.
+        /// </returns>
 
         // Maps GET requests to:
         // /Dino/GetAllBreedingLines
@@ -97,7 +119,7 @@ namespace Calculator_API.Controllers
         [AllowAnonymous]
         public async Task<GetBreedingLinesResponseModel> GetAllBreedingLines()
         {
-            // Initialize response object so that it is accessible
+            // Initialize the response object so that it is accessible
             // across the method and we don't forget to initialize
             // it later.
             var response = new GetBreedingLinesResponseModel();
@@ -166,18 +188,33 @@ namespace Calculator_API.Controllers
 
         #endregion
 
-        #region Get all Dionsaurs by BreedingLine ID
+        #region Get all Dinosaurs by BreedingLine ID
 
-        // GET /Dino/GetAllDinosaursByBreedingLineId?breedingLineId=#####
-        //
-        // Returns every dinosaur in one breeding line, including stats,
-        // mutated stats, and the names of the breeding line and parents.
-        //
-        // StatusCodes returned in the response body:
-        //
-        // 200 = at least one dinosaur found
-        // 404 = none found (the DAL returns null when the line has no dinosaurs)
-        // 500 = something unexpected went wrong
+        /// <summary>
+        /// GET /Dino/GetAllDinosaursByBreedingLineId?breedingLineId=#####
+        /// Returns every dinosaur in one breeding line, including stats,
+        /// mutated stats, and the names of the breeding line and parents.
+        /// </summary>
+        /// <remarks>
+        /// StatusCodes returned in the response body:
+        ///
+        /// 200 = at least one dinosaur found
+        /// 404 = none found (the DAL returns null when the line has no dinosaurs)
+        /// 500 = something unexpected went wrong
+        ///
+        /// NOTE: This method is marked async so it can return a Task, but
+        /// it contains no await, so it actually runs synchronously.
+        /// </remarks>
+        /// <param name="breedingLineId">
+        /// Primary key of the breeding line to search, passed in the
+        /// query string.
+        /// </param>
+        /// <returns>
+        /// A <see cref="GetDinosaursResponseModel"/> containing the
+        /// status, status code, message, and the list of dinosaurs.
+        /// The list is empty (never null) when nothing is found or an
+        /// error occurs.
+        /// </returns>
 
         // Maps GET requests to:
         // /Dino/GetAllDinosaursByBreedingLineId
@@ -187,7 +224,7 @@ namespace Calculator_API.Controllers
         [AllowAnonymous]
         public async Task<GetDinosaursResponseModel> GetAllDinosaursByBreedingLineId(int breedingLineId)
         {
-            // Initialize response object so that it is accessible
+            // Initialize the response object so that it is accessible
             // across the method and we don't forget to initialize
             // it later.
             var response = new GetDinosaursResponseModel();
@@ -270,20 +307,32 @@ namespace Calculator_API.Controllers
 
         #region Create Dinosaur
 
-        // POST /Dino/AddDinosaurToBreedingLine
-        //
-        // Adds a new dinosaur (with its Stats and MutatedStats)
-        // to an existing breeding line.
-        //
-        // The request body is a DinosaurRegistrationModel.
-        //
-        // StatusCodes returned in the response body:
-        //
-        // 200 = dinosaur added
-        // 400 = bad request (no data sent, or the DAL reported missing Stats/MutatedStats)
-        // 500 = something unexpected went wrong
-        //
-        // This method is async because it awaits the DAL's SaveChangesAsync.
+        /// <summary>
+        /// POST /Dino/AddDinosaurToBreedingLine
+        /// Adds a new dinosaur (with its Stats and MutatedStats)
+        /// to an existing breeding line.
+        /// </summary>
+        /// <remarks>
+        /// The request body is a DinosaurRegistrationModel.
+        ///
+        /// StatusCodes returned in the response body:
+        ///
+        /// 200 = dinosaur added
+        /// 400 = bad request (no data sent, or the DAL reported missing Stats/MutatedStats)
+        /// 500 = something unexpected went wrong
+        ///
+        /// This method is async because it awaits the DAL's
+        /// AddDinosaurToBreedingLine, which awaits SaveChangesAsync.
+        /// </remarks>
+        /// <param name="dinosaurModel">
+        /// Registration model containing the dinosaur information, Stats,
+        /// and MutatedStats, sent in the request body.
+        /// </param>
+        /// <returns>
+        /// A <see cref="CreateDinosaurResponseModel"/> containing the
+        /// status, status code, message, and (on success) the new
+        /// dinosaur's data including database-generated IDs.
+        /// </returns>
 
         // Maps POST requests to:
         // /Dino/AddDinosaurToBreedingLine
@@ -293,7 +342,7 @@ namespace Calculator_API.Controllers
         [AllowAnonymous]
         public async Task<CreateDinosaurResponseModel> AddDinosaurToBreedingLine(DinosaurRegistrationModel dinosaurModel)
         {
-            // Initialize response object so that it is accessible
+            // Initialize the response object so that it is accessible
             // across the method and we don't forget to initialize
             // it later.
             CreateDinosaurResponseModel response = new CreateDinosaurResponseModel();
@@ -301,6 +350,11 @@ namespace Calculator_API.Controllers
             // Guard clause: if no data was sent, stop immediately
             // with a 400 (Bad Request) so the rest of the method
             // can assume the model exists.
+            //
+            // NOTE:
+            // [ApiController] normally rejects a missing request body
+            // with its own automatic HTTP 400 before this method runs,
+            // so this check acts as a safety net.
             if (dinosaurModel == null)
             {
                 response.Status = false;
@@ -332,9 +386,9 @@ namespace Calculator_API.Controllers
                     //
                     // NOTE:
                     // The DAL does not currently populate
-                    // BreedingLineName, Stats, FatherName,
-                    // or MotherName, so those values may
-                    // be null for now.
+                    // BreedingLineName, Stats, MutatedStats,
+                    // FatherName, or MotherName, so those values
+                    // may be null for now.
                     response.Data = new DinosaurData();
 
                     // Copy the values from the DAL response
