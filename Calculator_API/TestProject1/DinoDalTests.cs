@@ -34,6 +34,8 @@ namespace ArkCalculatorTests
                 .Returns("https://localhost:44325");
             return mockConfig.Object;
         }
+
+        TestContext TestContext;
         #endregion
 
         #region GetAllBreedingLines

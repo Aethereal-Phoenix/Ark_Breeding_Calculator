@@ -1,5 +1,4 @@
 ﻿using Microsoft.EntityFrameworkCore;
-using System.Security.Cryptography.X509Certificates;
 
 namespace Calculator_API.Data
 {
@@ -29,28 +28,53 @@ namespace Calculator_API.Data
         //
         // Allows values from appsettings.json and other configuration
         // providers to be accessed when needed.
+        //
+        // Currently only stored by the constructors; nothing else in
+        // this class reads it yet.
         private readonly IConfiguration _config;
 
         #region Constructors
 
-        // Constructor used when only IConfiguration is provided.
-        //
-        // This allows the DbContext to access application configuration
-        // settings, such as values stored in appsettings.json.
+        /// <summary>
+        /// Creates a context from IConfiguration only, with no
+        /// DbContextOptions.
+        /// </summary>
+        /// <remarks>
+        /// This allows the DbContext to access application configuration
+        /// settings, such as values stored in appsettings.json.
+        ///
+        /// Because no options are passed to the base DbContext here, no
+        /// database provider is configured by this constructor. EF Core
+        /// falls back to OnConfiguring below, which sets up SQLite.
+        /// </remarks>
+        /// <param name="config">
+        /// Application configuration settings.
+        /// </param>
         public CalculatorContext(IConfiguration config)
         {
             _config = config;
         }
 
-        // Constructor used by ASP.NET dependency injection during normal
-        // application execution.
-        //
-        // DbContextOptions contains the database configuration while
-        // IConfiguration provides access to application settings.
-        //
-        // : base(options) passes the database configuration to EF Core's
-        // DbContext class so it knows how to connect to and
-        // configure the database.
+        /// <summary>
+        /// Creates a context with database options and configuration.
+        /// </summary>
+        /// <remarks>
+        /// Used by ASP.NET dependency injection during normal application
+        /// execution.
+        ///
+        /// DbContextOptions contains the database configuration while
+        /// IConfiguration provides access to application settings.
+        ///
+        /// : base(options) passes the database configuration to EF Core's
+        /// DbContext class so it knows how to connect to and
+        /// configure the database.
+        /// </remarks>
+        /// <param name="options">
+        /// Database configuration for this context.
+        /// </param>
+        /// <param name="config">
+        /// Application configuration settings.
+        /// </param>
         public CalculatorContext(
             DbContextOptions<CalculatorContext> options,
             IConfiguration config) : base(options)
@@ -58,15 +82,24 @@ namespace Calculator_API.Data
             _config = config;
         }
 
-        // Constructor primarily used during testing or when the database
-        // configuration is supplied externally.
-        //
-        // This is commonly used with EF Core's InMemory database provider
-        // because tests usually don't require access to IConfiguration.
-        //
-        // : base(options) passes the database configuration to EF Core's
-        // DbContext class so it knows how to connect to
-        // and configure the database.
+        /// <summary>
+        /// Creates a context with database options only.
+        /// </summary>
+        /// <remarks>
+        /// Primarily used during testing or when the database
+        /// configuration is supplied externally.
+        ///
+        /// This is commonly used with EF Core's InMemory database provider
+        /// because tests usually don't require access to IConfiguration.
+        /// Note that _config is not set by this constructor.
+        ///
+        /// : base(options) passes the database configuration to EF Core's
+        /// DbContext class so it knows how to connect to
+        /// and configure the database.
+        /// </remarks>
+        /// <param name="options">
+        /// Database configuration for this context.
+        /// </param>
         public CalculatorContext(
             DbContextOptions<CalculatorContext> options) : base(options)
         {
@@ -80,25 +113,45 @@ namespace Calculator_API.Data
         //
         // EF Core uses these properties to query, insert,
         // update, and delete records from their associated tables.
+
+        /// <summary>
+        /// Dinosaurs (the dinosaur table).
+        /// </summary>
         public DbSet<Dinosaur> Dinosaurs { get; set; } = null!;
 
+        /// <summary>
+        /// Base stat records (the stats table).
+        /// </summary>
         public DbSet<Stats> Stats { get; set; } = null!;
 
+        /// <summary>
+        /// Mutated stat records (the mutated_stats table).
+        /// </summary>
         public DbSet<MutatedStats> MutatedStats { get; set; } = null!;
 
+        /// <summary>
+        /// Breeding lines (the breeding_line table).
+        /// </summary>
         public DbSet<BreedingLine> BreedingLines { get; set; } = null!;
 
         #endregion
 
         #region OnConfiguring
 
-        // Configures the database connection used by EF Core.
-        //
-        // This method runs when the DbContext is created.
-        //
-        // If a database provider has not already been configured
-        // through dependency injection, EF Core will configure
-        // a SQLite connection using the local database file.
+        /// <summary>
+        /// Configures the database connection used by EF Core.
+        /// </summary>
+        /// <remarks>
+        /// EF Core calls this method when it configures a context
+        /// instance, which happens the first time the context is used.
+        ///
+        /// If a database provider has not already been configured
+        /// through dependency injection, EF Core will configure
+        /// a SQLite connection using the local database file.
+        /// </remarks>
+        /// <param name="optionsBuilder">
+        /// Builder used to configure the database provider.
+        /// </param>
         protected override void OnConfiguring(
             DbContextOptionsBuilder optionsBuilder)
         {
@@ -127,22 +180,29 @@ namespace Calculator_API.Data
         #endregion
 
         #region OnModelCreating
-        // Configures how entities are mapped to database tables.
-        //
-        // This method runs when EF Core builds the application's
-        // database model.
-        //
-        // The configuration below defines:
-        //
-        // - Table names
-        // - Primary keys
-        // - Column mappings
-        // - Entity relationships
-        // - Foreign key relationships
-        //
-        // Without these mappings, EF Core would rely entirely on
-        // naming conventions to determine how the database should
-        // be structured.
+
+        /// <summary>
+        /// Configures how entities are mapped to database tables.
+        /// </summary>
+        /// <remarks>
+        /// EF Core runs this method when it builds the application's
+        /// database model. The model is built once and then cached.
+        ///
+        /// The configuration below defines:
+        ///
+        /// - Table names
+        /// - Primary keys
+        /// - Column mappings
+        /// - Entity relationships
+        /// - Foreign key relationships
+        ///
+        /// Without these mappings, EF Core would rely entirely on
+        /// naming conventions to determine how the database should
+        /// be structured.
+        /// </remarks>
+        /// <param name="modelBuilder">
+        /// Builder used to configure the entity mappings.
+        /// </param>
         protected override void OnModelCreating(
             ModelBuilder modelBuilder)
         {
@@ -180,7 +240,8 @@ namespace Calculator_API.Data
             // stats table in SQLite.
             //
             // Stats contain the dinosaur's base values such as:
-            // Health, Stamina, Oxygen, Food, Weight, and Melee.
+            // Health, Stamina, Oxygen, Food, Water, Weight, Melee,
+            // and MovementSpeed.
             modelBuilder.Entity<Stats>(entity =>
             {
                 // Table name used in the database.
@@ -225,9 +286,12 @@ namespace Calculator_API.Data
             // Configures how the MutatedStats entity maps to the
             // mutated_stats table in SQLite.
             //
-            // MutatedStats store stat values after mutations have
-            // occurred and allow mutation progress to be tracked
-            // separately from the dinosaur's base stats.
+            // MutatedStats store the number of mutations that have
+            // occurred each stat and allow mutation progress to be
+            // tracked separately from the dinosaur's base stats.
+            //
+            // It has the same stat columns as Stats: Health, Stamina,
+            // Oxygen, Food, Water, Weight, Melee, and MovementSpeed.
             modelBuilder.Entity<MutatedStats>(entity =>
             {
                 // Table name used in the database.
@@ -281,9 +345,10 @@ namespace Calculator_API.Data
             // - Father
             // - Mother
             //
-            // EF Core uses the relationship configuration below
-            // to automatically load related data when Include()
-            // is used in queries.
+            // The relationship configuration below tells EF Core how these
+            // tables are connected (which foreign key points where).
+            // Include() in a query then uses that information to load the
+            // related data.
             modelBuilder.Entity<Dinosaur>(entity =>
             {
                 // Table name used in the database.
@@ -337,17 +402,27 @@ namespace Calculator_API.Data
                 // One-to-one relationship:
                 //
                 // Each Dinosaur references exactly one Stats record.
+                // StatsId is not nullable, so a Dinosaur cannot exist
+                // without its Stats.
                 //
+                // Dinosaur holds the foreign key:
                 // Dinosaur.StatsId -> Stats.StatsId
+                //
+                // WithOne() is empty because the Stats class has no
+                // navigation property pointing back to Dinosaur.
                 entity.HasOne(e => e.Stats)
                     .WithOne()
                     .HasForeignKey<Dinosaur>(d => d.StatsId);
 
                 // One-to-one relationship:
                 //
-                // Each Dinosaur references exactly one MutatedStats record.
+                // Each Dinosaur references one MutatedStats record.
                 //
+                // Dinosaur holds the foreign key:
                 // Dinosaur.MutatedStatsId -> MutatedStats.MutatedStatsId
+                //
+                // WithOne() is empty because the Stats class has no
+                // navigation property pointing back to Dinosaur.
                 entity.HasOne(e => e.MutatedStats)
                     .WithOne()
                     .HasForeignKey<Dinosaur>(e => e.MutatedStatsId);
@@ -371,6 +446,11 @@ namespace Calculator_API.Data
                 // Self-referencing relationship:
                 //
                 // A Dinosaur can reference another Dinosaur as its mother.
+                //
+                // Example:
+                //
+                // Baby Shadowmane
+                //     MotherId -> Adult Female Shadowmane
                 //
                 // Restrict delete prevents a parent dinosaur from being
                 // deleted while it is still referenced by offspring.
